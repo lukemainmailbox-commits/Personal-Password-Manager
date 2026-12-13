@@ -28,8 +28,8 @@ npm run dev
 
 ## Browser File Storage Support
 
-- **Chromium browsers (Chrome, Edge, Brave, Arc):** Uses the File System Access API (`showOpenFilePicker` / `showSaveFilePicker`) to edit `.vault` files in place so OS cloud sync clients automatically sync changes.
-- **Safari, Firefox, Mobile:** Falls back seamlessly to standard `<input type="file" accept=".vault,.json">` upload and Blob download of the re-encrypted `.vault` file.
+- **Chromium browsers (Chrome, Edge, Brave, Arc):** Uses the File System Access API (`showOpenFilePicker` / `showSaveFilePicker`) to write each saved vault state to a new unique `<unix-timestamp-seconds>.vault` file (prompting in the same folder via `startIn`) rather than overwriting the previous file in place, so OS cloud sync clients preserve versioned snapshots automatically.
+- **Safari, Firefox, Mobile:** Falls back seamlessly to standard `<input type="file" accept=".vault,.json">` upload and direct Blob download of each new unique `<unix-timestamp-seconds>.vault` file.
 
 ## Security Features
 

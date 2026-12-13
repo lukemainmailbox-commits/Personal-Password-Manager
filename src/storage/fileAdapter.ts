@@ -15,6 +15,7 @@ export interface SaveFilePickerOptions {
   suggestedName?: string;
   excludeAcceptAllOption?: boolean;
   types?: FilePickerAcceptType[];
+  startIn?: FileSystemHandle | string;
 }
 
 export interface FilePickerWindow {
@@ -43,6 +44,31 @@ export function ensureVaultExtension(fileName: string): string {
     return 'my-passwords.vault';
   }
   return /\.vault$/i.test(trimmed) ? trimmed : `${trimmed}.vault`;
+}
+
+function parseTimestampStem(fileName?: string | null): number | null {
+  if (!fileName) {
+    return null;
+  }
+  const match = fileName.trim().match(/^(\d+)(?:\.vault)?$/i);
+  if (!match) {
+    return null;
+  }
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+export function generateTimestampVaultFileName(
+  nowMs: number = Date.now(),
+  previousFileName?: string | null,
+): string {
+  const currentSeconds = Math.floor(nowMs / 1000);
+  const previousSeconds = parseTimestampStem(previousFileName);
+  const nextSeconds =
+    previousSeconds !== null
+      ? Math.max(currentSeconds, previousSeconds + 1)
+      : currentSeconds;
+  return ensureVaultExtension(String(nextSeconds));
 }
 
 export function supportsFileSystemAccess(
@@ -93,29 +119,54 @@ export async function openVaultFileWithPicker(
   }
 }
 
+async function requestSaveFileHandle(
+  win: FilePickerWindow,
+  suggestedName: string,
+  startIn: FileSystemHandle | null,
+): Promise<FileSystemFileHandle | null> {
+  if (typeof win.showSaveFilePicker !== 'function') {
+    throw new Error('File System Access API is not supported in this browser.');
+  }
+
+  const baseOptions: SaveFilePickerOptions = {
+    suggestedName,
+    types: VAULT_FILE_TYPES,
+  };
+
+  try {
+    return await win.showSaveFilePicker(startIn ? { ...baseOptions, startIn } : baseOptions);
+  } catch (error) {
+    if (isAbortError(error)) {
+      return null;
+    }
+    if (startIn && error instanceof TypeError) {
+      try {
+        return await win.showSaveFilePicker(baseOptions);
+      } catch (retryError) {
+        if (isAbortError(retryError)) {
+          return null;
+        }
+        throw retryError;
+      }
+    }
+    throw error;
+  }
+}
+
 export async function saveVaultFileWithPicker(
   content: string,
   suggestedFileName: string,
   existingHandle: FileSystemFileHandle | null = null,
   win: FilePickerWindow = window as unknown as FilePickerWindow,
+  startIn: FileSystemHandle | null = null,
 ): Promise<VaultFileRef | null> {
   let handle: FileSystemFileHandle | null = existingHandle;
   const normalizedName = ensureVaultExtension(suggestedFileName);
 
   if (!handle) {
-    if (typeof win.showSaveFilePicker !== 'function') {
-      throw new Error('File System Access API is not supported in this browser.');
-    }
-    try {
-      handle = await win.showSaveFilePicker({
-        suggestedName: normalizedName,
-        types: VAULT_FILE_TYPES,
-      });
-    } catch (error) {
-      if (isAbortError(error)) {
-        return null;
-      }
-      throw error;
+    handle = await requestSaveFileHandle(win, normalizedName, startIn);
+    if (!handle) {
+      return null;
     }
   }
 
@@ -188,9 +239,10 @@ export async function saveVaultContent(
   fileName: string,
   existingHandle: FileSystemFileHandle | null = null,
   win: FilePickerWindow = window as unknown as FilePickerWindow,
+  startIn: FileSystemHandle | null = null,
 ): Promise<VaultFileRef | null> {
   if (existingHandle || supportsFileSystemAccess(win)) {
-    return saveVaultFileWithPicker(content, fileName, existingHandle, win);
+    return saveVaultFileWithPicker(content, fileName, existingHandle, win, startIn);
   }
   return downloadVaultFile(content, fileName);
 }

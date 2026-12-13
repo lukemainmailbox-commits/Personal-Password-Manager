@@ -18,7 +18,7 @@ Build a **zero-knowledge, browser-based password manager** inspired by KeePass:
 - Unlock the vault in memory using the 12-word seed phrase (with instant checksum validation for typos).
 - View, search, add, edit, and delete password entries (title, username, password, URL, notes).
 - Generate strong random passwords and one-click copy to clipboard.
-- Re-encrypt and save changes back to the `.vault` file (in-place save where supported, download fallback otherwise).
+- Re-encrypt and save each updated vault state to a new unique `<unix-timestamp-seconds>.vault` file (prompting in the same folder via `startIn` on Chromium, or downloading directly in fallback browsers) rather than overwriting the previous file in place.
 - Manual lock + inactivity auto-lock that clears decrypted state from memory.
 
 ### Explicitly Out of Scope (Post-PoC)
@@ -47,7 +47,7 @@ flowchart LR
 | **Styling** | Tailwind CSS | Rapid, clean UI with minimal boilerplate. |
 | **Seed Phrase** | `@scure/bip39` | Audited, lightweight, zero-dependency BIP-39 mnemonic generation & validation. |
 | **Cryptography** | Native Web Crypto API (`crypto.subtle`) | Built into all modern browsers; no WASM setup needed for the PoC. |
-| **File Storage** | File System Access API + `<input type="file">` / Blob fallback | Seamless in-place open/save in Chromium; universal compatibility in Safari & Firefox. |
+| **File Storage** | File System Access API + `<input type="file">` / Blob fallback | Saves each version to a new unique `<unix-timestamp-seconds>.vault` file (with `startIn` directory hints in Chromium); universal download compatibility in Safari & Firefox. |
 | **Testing** | Vitest | Unit tests for crypto round-trips, tamper detection, and vault serialization. |
 
 ---
@@ -123,10 +123,10 @@ Most cloud storage providers (Google Drive, iCloud Drive, Dropbox, OneDrive) mou
 
 - **Primary Path (Chromium — Chrome, Edge, Brave, Arc):**
   - Use the **File System Access API** (`window.showOpenFilePicker`, `window.showSaveFilePicker`).
-  - Retains a `FileSystemFileHandle` while the tab is open so hitting **Save** overwrites the file in place, and the OS cloud client syncs it automatically.
+  - Every save writes a new unique `<unix-timestamp-seconds>.vault` file rather than overwriting the previous file in place, passing the previous `FileSystemFileHandle` as `startIn` so the save dialog opens in the same folder and the OS cloud client syncs each snapshot automatically.
 - **Fallback Path (Safari, Firefox, Mobile):**
   - Open via standard `<input type="file" accept=".vault,.json">`.
-  - Save by triggering a download of the updated `.vault` file (user replaces the file in their cloud folder).
+  - Save by triggering a direct Blob download of a new unique `<unix-timestamp-seconds>.vault` file (preserving earlier snapshots).
 
 ### Post-PoC Upgrade Path
 Add optional, client-side **OAuth PKCE connectors** directly from the browser to Google Drive API, Dropbox API, or OneDrive Graph API so users on devices without desktop sync apps can open/save straight from the cloud.

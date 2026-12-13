@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Landing } from './components/Landing';
 import { CreateVault, type CreateVaultResult } from './components/CreateVault';
 import { UnlockVault, type UnlockVaultResult } from './components/UnlockVault';
@@ -7,6 +7,7 @@ import { createEmptyVault } from './crypto/envelope';
 import { DEFAULT_PBKDF2_ITERATIONS, encryptVault } from './crypto/vaultCrypto';
 import { initialVaultState, vaultReducer } from './state/vaultReducer';
 import {
+  generateTimestampVaultFileName,
   openVaultFileWithPicker,
   saveVaultContent,
   supportsFileSystemAccess,
@@ -34,16 +35,45 @@ export function App({
   const [createError, setCreateError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { copy, cancelPendingClear } = useClipboard();
+
+  const clearSaveStatus = useCallback(() => {
+    if (statusTimerRef.current !== null) {
+      clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+    setSaveStatus(null);
+  }, []);
+
+  const showTemporaryStatus = useCallback(
+    (message: string) => {
+      clearSaveStatus();
+      setSaveStatus(message);
+      statusTimerRef.current = setTimeout(() => {
+        statusTimerRef.current = null;
+        setSaveStatus(null);
+      }, 2500);
+    },
+    [clearSaveStatus],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleLock = useCallback(() => {
     cancelPendingClear();
     dispatch({ type: 'LOCK_VAULT' });
     setPendingOpenFile(null);
-    setSaveStatus(null);
+    clearSaveStatus();
     setScreen('landing');
-  }, [cancelPendingClear]);
+  }, [cancelPendingClear, clearSaveStatus]);
 
   useAutoLock({
     enabled: state.status === 'unlocked',
@@ -86,7 +116,8 @@ export function App({
         iterations: pbkdf2Iterations,
       });
       const serialized = JSON.stringify(envelope, null, 2);
-      const savedRef = await saveVaultContent(serialized, vaultName, null);
+      const initialFileName = generateTimestampVaultFileName();
+      const savedRef = await saveVaultContent(serialized, initialFileName, null);
       if (!savedRef) {
         return;
       }
@@ -96,8 +127,7 @@ export function App({
         seedPhrase,
         fileRef: savedRef,
       });
-      setSaveStatus('Vault created');
-      setTimeout(() => setSaveStatus(null), 2500);
+      showTemporaryStatus('Vault created');
     } catch (error) {
       setCreateError(
         error instanceof Error ? error.message : 'Failed to create and save vault file.',
@@ -120,22 +150,30 @@ export function App({
   const handleSaveVault = async () => {
     if (!state.vault || !state.seedPhrase || isSaving) return;
     setIsSaving(true);
-    setSaveStatus(null);
+    clearSaveStatus();
     try {
       const envelope = await encryptVault(state.vault, state.seedPhrase, {
         iterations: pbkdf2Iterations,
       });
       const serialized = JSON.stringify(envelope, null, 2);
-      const targetName = state.fileRef?.fileName ?? state.vault.vaultName;
+      const targetName = generateTimestampVaultFileName(
+        Date.now(),
+        state.fileRef?.fileName,
+      );
       const savedRef = await saveVaultContent(
         serialized,
         targetName,
+        null,
+        undefined,
         state.fileRef?.handle ?? null,
       );
       if (!savedRef) return;
       dispatch({ type: 'MARK_SAVED', fileRef: savedRef });
-      setSaveStatus(savedRef.handle ? 'Saved in place' : 'Downloaded updated .vault');
-      setTimeout(() => setSaveStatus(null), 2500);
+      showTemporaryStatus(
+        savedRef.handle
+          ? `Saved as ${savedRef.fileName}`
+          : `Downloaded ${savedRef.fileName}`,
+      );
     } finally {
       setIsSaving(false);
     }
