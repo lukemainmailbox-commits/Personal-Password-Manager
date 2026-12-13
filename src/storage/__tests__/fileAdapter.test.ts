@@ -1,0 +1,201 @@
+import { describe, it, expect, vi } from 'vitest';
+import {
+  supportsFileSystemAccess,
+  openVaultFileWithPicker,
+  saveVaultFileWithPicker,
+  readUploadedFile,
+  downloadVaultFile,
+  ensureVaultExtension,
+  type FilePickerWindow,
+} from '../fileAdapter';
+
+describe('fileAdapter', () => {
+  describe('ensureVaultExtension', () => {
+    it('appends .vault if missing and preserves existing .vault suffix', () => {
+      expect(ensureVaultExtension('my-passwords')).toBe('my-passwords.vault');
+      expect(ensureVaultExtension('my-passwords.vault')).toBe('my-passwords.vault');
+      expect(ensureVaultExtension('  my-passwords.VAULT  ')).toBe('my-passwords.VAULT');
+      expect(ensureVaultExtension('   ')).toBe('my-passwords.vault');
+    });
+  });
+
+  describe('supportsFileSystemAccess', () => {
+    it('returns true when showOpenFilePicker and showSaveFilePicker exist', () => {
+      const mockWin = {
+        showOpenFilePicker: vi.fn(),
+        showSaveFilePicker: vi.fn(),
+      } as unknown as FilePickerWindow;
+      expect(supportsFileSystemAccess(mockWin)).toBe(true);
+    });
+
+    it('returns false when picker APIs are missing', () => {
+      expect(supportsFileSystemAccess({} as FilePickerWindow)).toBe(false);
+      expect(
+        supportsFileSystemAccess({ showOpenFilePicker: vi.fn() } as unknown as FilePickerWindow),
+      ).toBe(false);
+    });
+  });
+
+  describe('openVaultFileWithPicker', () => {
+    it('calls showOpenFilePicker with .vault/.json filter and returns content, fileName, and handle', async () => {
+      const mockFile = {
+        name: 'personal.vault',
+        text: vi.fn().mockResolvedValue('{"format":"browser-vault"}'),
+      };
+      const mockHandle = {
+        name: 'personal.vault',
+        getFile: vi.fn().mockResolvedValue(mockFile),
+      } as unknown as FileSystemFileHandle;
+
+      const showOpenFilePicker = vi.fn().mockResolvedValue([mockHandle]);
+      const result = await openVaultFileWithPicker({ showOpenFilePicker } as unknown as FilePickerWindow);
+
+      expect(showOpenFilePicker).toHaveBeenCalledWith(
+        expect.objectContaining({
+          multiple: false,
+          types: expect.arrayContaining([
+            expect.objectContaining({
+              accept: expect.objectContaining({
+                'application/json': expect.arrayContaining(['.vault', '.json']),
+              }),
+            }),
+          ]),
+        }),
+      );
+      expect(result).toEqual({
+        content: '{"format":"browser-vault"}',
+        fileName: 'personal.vault',
+        handle: mockHandle,
+      });
+    });
+
+    it('returns null cleanly when user cancels picker (AbortError)', async () => {
+      const abortErr = new DOMException('User aborted', 'AbortError');
+      const showOpenFilePicker = vi.fn().mockRejectedValue(abortErr);
+      const result = await openVaultFileWithPicker({ showOpenFilePicker } as unknown as FilePickerWindow);
+      expect(result).toBeNull();
+    });
+  });
+
+  describe('saveVaultFileWithPicker', () => {
+    it('writes in-place to existing handle without calling showSaveFilePicker', async () => {
+      const writable = {
+        write: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+      };
+      const existingHandle = {
+        name: 'existing.vault',
+        createWritable: vi.fn().mockResolvedValue(writable),
+      } as unknown as FileSystemFileHandle;
+      const showSaveFilePicker = vi.fn();
+
+      const result = await saveVaultFileWithPicker(
+        '{"encrypted":true}',
+        'existing.vault',
+        existingHandle,
+        { showSaveFilePicker } as unknown as FilePickerWindow,
+      );
+
+      expect(showSaveFilePicker).not.toHaveBeenCalled();
+      expect(existingHandle.createWritable).toHaveBeenCalledTimes(1);
+      expect(writable.write).toHaveBeenCalledWith('{"encrypted":true}');
+      expect(writable.close).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({
+        fileName: 'existing.vault',
+        handle: existingHandle,
+      });
+    });
+
+    it('opens showSaveFilePicker with normalized .vault filename when no handle exists', async () => {
+      const writable = {
+        write: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn().mockResolvedValue(undefined),
+      };
+      const newHandle = {
+        name: 'work.vault',
+        createWritable: vi.fn().mockResolvedValue(writable),
+      } as unknown as FileSystemFileHandle;
+      const showSaveFilePicker = vi.fn().mockResolvedValue(newHandle);
+
+      const result = await saveVaultFileWithPicker(
+        '{"encrypted":true}',
+        'work',
+        null,
+        { showSaveFilePicker } as unknown as FilePickerWindow,
+      );
+
+      expect(showSaveFilePicker).toHaveBeenCalledWith(
+        expect.objectContaining({
+          suggestedName: 'work.vault',
+        }),
+      );
+      expect(writable.write).toHaveBeenCalledWith('{"encrypted":true}');
+      expect(writable.close).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({
+        fileName: 'work.vault',
+        handle: newHandle,
+      });
+    });
+
+    it('returns null cleanly when save picker is cancelled (AbortError)', async () => {
+      const abortErr = new DOMException('User aborted', 'AbortError');
+      const showSaveFilePicker = vi.fn().mockRejectedValue(abortErr);
+
+      const result = await saveVaultFileWithPicker(
+        '{"encrypted":true}',
+        'work.vault',
+        null,
+        { showSaveFilePicker } as unknown as FilePickerWindow,
+      );
+      expect(result).toBeNull();
+    });
+  });
+
+  describe('fallback upload/download', () => {
+    it('readUploadedFile reads a standard File and returns handle: null', async () => {
+      const file = new File(['{"format":"browser-vault"}'], 'backup.vault', {
+        type: 'application/json',
+      });
+      const result = await readUploadedFile(file);
+      expect(result).toEqual({
+        content: '{"format":"browser-vault"}',
+        fileName: 'backup.vault',
+        handle: null,
+      });
+    });
+
+    it('downloadVaultFile creates a JSON Blob, triggers anchor download with .vault filename, and revokes URL', () => {
+      const createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+      const revokeObjectURL = vi.fn();
+      const click = vi.fn();
+      const mockAnchor = {
+        href: '',
+        download: '',
+        style: { display: '' },
+        click,
+      };
+      const appendChild = vi.fn();
+      const removeChild = vi.fn();
+      const mockDoc = {
+        createElement: vi.fn().mockReturnValue(mockAnchor),
+        body: { appendChild, removeChild },
+      } as unknown as Document;
+
+      downloadVaultFile('{"format":"browser-vault"}', 'my-passwords', {
+        doc: mockDoc,
+        urlApi: { createObjectURL, revokeObjectURL },
+      });
+
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      const blobArg = createObjectURL.mock.calls[0][0];
+      expect(blobArg).toBeInstanceOf(Blob);
+      expect(blobArg.type).toBe('application/json');
+      expect(mockAnchor.href).toBe('blob:mock-url');
+      expect(mockAnchor.download).toBe('my-passwords.vault');
+      expect(appendChild).toHaveBeenCalledWith(mockAnchor);
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(removeChild).toHaveBeenCalledWith(mockAnchor);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
+    });
+  });
+});
