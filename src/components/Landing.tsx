@@ -1,11 +1,12 @@
-import { Shield, FolderOpen, PlusCircle, Lock } from 'lucide-react';
+import { Shield, FolderOpen, PlusCircle, Lock, AlertTriangle } from 'lucide-react';
 
 export interface LandingProps {
   onCreate: () => void;
   onOpen: () => void;
+  isCryptoSupported?: boolean;
 }
 
-export function Landing({ onCreate, onOpen }: LandingProps) {
+export function Landing({ onCreate, onOpen, isCryptoSupported = true }: LandingProps) {
   return (
     <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 px-4 py-12">
       <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl backdrop-blur">
@@ -21,11 +22,30 @@ export function Landing({ onCreate, onOpen }: LandingProps) {
           </p>
         </div>
 
+        {!isCryptoSupported && (
+          <div
+            role="alert"
+            className="mt-6 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-950/40 p-4 text-left"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" aria-hidden="true" />
+            <div className="text-xs leading-relaxed text-amber-100">
+              <p className="font-semibold text-amber-200">
+                Secure Context (HTTPS) Required
+              </p>
+              <p className="mt-1 text-amber-100/90">
+                Web Crypto is unavailable on insecure HTTP origins. Open SeedVault over HTTPS or
+                localhost to create or unlock a vault.
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           <button
             type="button"
+            disabled={!isCryptoSupported}
             onClick={onCreate}
-            className="flex flex-col items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-5 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-slate-900 cursor-pointer"
+            className="flex flex-col items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-5 text-sm font-semibold text-white shadow-lg shadow-emerald-950/50 transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-slate-900 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-emerald-600"
           >
             <PlusCircle className="h-6 w-6" aria-hidden="true" />
             <span>Create New Vault</span>
@@ -36,8 +56,9 @@ export function Landing({ onCreate, onOpen }: LandingProps) {
 
           <button
             type="button"
+            disabled={!isCryptoSupported}
             onClick={onOpen}
-            className="flex flex-col items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-5 py-5 text-sm font-semibold text-slate-100 transition hover:border-slate-600 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-slate-900 cursor-pointer"
+            className="flex flex-col items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-5 py-5 text-sm font-semibold text-slate-100 transition hover:border-slate-600 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-slate-900 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-slate-700 disabled:hover:bg-slate-800/80"
           >
             <FolderOpen className="h-6 w-6 text-emerald-400" aria-hidden="true" />
             <span>Open Existing Vault</span>

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
+import type { RegisterSwFn } from '../hooks/usePwaUpdate';
 import type { SaveFilePickerOptions } from '../storage/fileAdapter';
 
 const WRONG_SEED =
@@ -368,6 +369,140 @@ describe('App fallback download flow (Safari / Firefox / Mobile)', () => {
     expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-vault-3');
 
     // Security check
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+});
+
+describe('App Secure Context guard & non-destructive PWA updates', () => {
+  let originalOpenPicker: unknown;
+  let originalSavePicker: unknown;
+  let savedFiles: Map<string, string>;
+
+  beforeEach(() => {
+    savedFiles = new Map<string, string>();
+    localStorage.clear();
+    sessionStorage.clear();
+
+    const showSaveFilePickerMock = vi.fn(async (options?: SaveFilePickerOptions) => {
+      const fileName = options?.suggestedName ?? 'untitled.vault';
+      return {
+        name: fileName,
+        createWritable: vi.fn().mockResolvedValue({
+          write: vi.fn(async (data: string) => {
+            savedFiles.set(fileName, data);
+          }),
+          close: vi.fn().mockResolvedValue(undefined),
+        }),
+      } as unknown as FileSystemFileHandle;
+    });
+
+    const win = window as unknown as Record<string, unknown>;
+    originalOpenPicker = win.showOpenFilePicker;
+    originalSavePicker = win.showSaveFilePicker;
+    win.showSaveFilePicker = showSaveFilePickerMock;
+    win.showOpenFilePicker = vi.fn();
+  });
+
+  afterEach(() => {
+    const win = window as unknown as Record<string, unknown>;
+    if (originalOpenPicker === undefined) {
+      delete win.showOpenFilePicker;
+    } else {
+      win.showOpenFilePicker = originalOpenPicker;
+    }
+    if (originalSavePicker === undefined) {
+      delete win.showSaveFilePicker;
+    } else {
+      win.showSaveFilePicker = originalSavePicker;
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('blocks vault creation and opening when Web Crypto is unavailable (insecure HTTP)', () => {
+    render(<App isCryptoSupported={false} registerSw={() => () => {}} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/https/i);
+    expect(screen.getByRole('button', { name: /create new vault/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /open existing vault/i })).toBeDisabled();
+  });
+
+  it('shows UpdateBanner with Reload enabled while locked and invokes applyUpdate on click', async () => {
+    const user = userEvent.setup();
+    const triggerReload = vi.fn();
+    let notifyUpdate: ((cb: () => void) => void) | undefined;
+    const registerSw: RegisterSwFn = (options) => {
+      notifyUpdate = options?.onUpdateAvailable;
+      return vi.fn();
+    };
+
+    render(<App pbkdf2Iterations={1_000} registerSw={registerSw} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    act(() => {
+      notifyUpdate?.(triggerReload);
+    });
+
+    const banner = screen.getByRole('status');
+    expect(banner).toHaveTextContent(/new version of seedvault is ready/i);
+    const reloadButton = screen.getByRole('button', { name: /reload to update/i });
+    expect(reloadButton).toBeEnabled();
+
+    await user.click(reloadButton);
+    expect(triggerReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks immediate reload in UpdateBanner while unlocked with unsaved edits and re-enables after saving', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_765_599_372_000);
+    const user = userEvent.setup();
+    const triggerReload = vi.fn();
+    let notifyUpdate: ((cb: () => void) => void) | undefined;
+    const registerSw: RegisterSwFn = (options) => {
+      notifyUpdate = options?.onUpdateAvailable;
+      return vi.fn();
+    };
+
+    render(<App pbkdf2Iterations={1_000} registerSw={registerSw} />);
+
+    await completeCreateVaultFlow(user);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /my-passwords\.vault/i })).toBeInTheDocument();
+    });
+
+    // Make vault dirty
+    await user.click(screen.getByRole('button', { name: /new entry/i }));
+    await user.type(screen.getByLabelText(/^title/i), 'Proton');
+    await user.type(screen.getByLabelText(/^password/i), 'Pr0tonP@ss!');
+    await user.click(screen.getByRole('button', { name: /save entry/i }));
+    expect(screen.getByText(/unsaved changes/i)).toBeInTheDocument();
+
+    // Update arrives while dirty -> immediate reload must be disabled
+    act(() => {
+      notifyUpdate?.(triggerReload);
+    });
+
+    const banner = screen.getByRole('status');
+    expect(banner).toHaveTextContent(/save and lock/i);
+    const reloadButton = screen.getByRole('button', { name: /reload to update/i });
+    expect(reloadButton).toBeDisabled();
+    await user.click(reloadButton);
+    expect(triggerReload).not.toHaveBeenCalled();
+
+    // Save vault -> isDirty becomes false -> Reload becomes enabled
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/unsaved changes/i)).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('button', { name: /reload to update/i })).toBeEnabled();
+
+    // Lock -> stays enabled on Landing and invokes triggerReload when clicked
+    await user.click(screen.getByRole('button', { name: /lock/i }));
+    const landingReloadBtn = screen.getByRole('button', { name: /reload to update/i });
+    expect(landingReloadBtn).toBeEnabled();
+    await user.click(landingReloadBtn);
+    expect(triggerReload).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
   });

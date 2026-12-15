@@ -2,9 +2,14 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Landing } from './components/Landing';
 import { CreateVault, type CreateVaultResult } from './components/CreateVault';
 import { UnlockVault, type UnlockVaultResult } from './components/UnlockVault';
+import { UpdateBanner } from './components/UpdateBanner';
 import { VaultWorkspace } from './components/VaultWorkspace';
 import { createEmptyVault } from './crypto/envelope';
-import { DEFAULT_PBKDF2_ITERATIONS, encryptVault } from './crypto/vaultCrypto';
+import {
+  DEFAULT_PBKDF2_ITERATIONS,
+  encryptVault,
+  isWebCryptoAvailable,
+} from './crypto/vaultCrypto';
 import { initialVaultState, vaultReducer } from './state/vaultReducer';
 import {
   generateTimestampVaultFileName,
@@ -15,6 +20,7 @@ import {
 } from './storage/fileAdapter';
 import { DEFAULT_AUTO_LOCK_MS, useAutoLock } from './hooks/useAutoLock';
 import { useClipboard } from './hooks/useClipboard';
+import { usePwaUpdate, type RegisterSwFn } from './hooks/usePwaUpdate';
 import { useUnsavedChangesGuard } from './hooks/useUnsavedChangesGuard';
 
 type LockedScreen = 'landing' | 'create' | 'unlock';
@@ -22,11 +28,15 @@ type LockedScreen = 'landing' | 'create' | 'unlock';
 export interface AppProps {
   pbkdf2Iterations?: number;
   autoLockTimeoutMs?: number;
+  isCryptoSupported?: boolean;
+  registerSw?: RegisterSwFn;
 }
 
 export function App({
   pbkdf2Iterations = DEFAULT_PBKDF2_ITERATIONS,
   autoLockTimeoutMs = DEFAULT_AUTO_LOCK_MS,
+  isCryptoSupported = isWebCryptoAvailable(),
+  registerSw,
 }: AppProps) {
   const [state, dispatch] = useReducer(vaultReducer, initialVaultState);
   const [screen, setScreen] = useState<LockedScreen>('landing');
@@ -38,6 +48,7 @@ export function App({
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { copy, cancelPendingClear } = useClipboard();
+  const { updateAvailable, applyUpdate, dismissUpdate } = usePwaUpdate(registerSw);
 
   const clearSaveStatus = useCallback(() => {
     if (statusTimerRef.current !== null) {
@@ -84,6 +95,7 @@ export function App({
   useUnsavedChangesGuard(state.status === 'unlocked' && state.isDirty);
 
   const handleOpenFromLanding = async () => {
+    if (!isCryptoSupported) return;
     if (supportsFileSystemAccess()) {
       try {
         const opened = await openVaultFileWithPicker();
@@ -179,61 +191,80 @@ export function App({
     }
   };
 
-  if (state.status === 'unlocked' && state.vault) {
-    return (
-      <VaultWorkspace
-        vault={state.vault}
-        fileName={state.fileRef?.fileName ?? state.vault.vaultName}
-        selectedEntryId={state.selectedEntryId}
-        isDirty={state.isDirty}
-        isSaving={isSaving}
-        saveStatusMessage={saveStatus}
-        onSelectEntry={(id) => dispatch({ type: 'SELECT_ENTRY', id })}
-        onAddEntry={(entry) => dispatch({ type: 'ADD_ENTRY', entry })}
-        onUpdateEntry={(id, entry) => dispatch({ type: 'UPDATE_ENTRY', id, entry })}
-        onDeleteEntry={(id) => dispatch({ type: 'DELETE_ENTRY', id })}
-        onSave={handleSaveVault}
-        onLock={handleLock}
-        onCopyValue={(value, isSecret) => copy(value, isSecret)}
-      />
-    );
-  }
+  const canReloadNow = state.status !== 'unlocked' || !state.isDirty;
 
-  if (screen === 'create') {
+  const renderActiveScreen = () => {
+    if (state.status === 'unlocked' && state.vault) {
+      return (
+        <VaultWorkspace
+          vault={state.vault}
+          fileName={state.fileRef?.fileName ?? state.vault.vaultName}
+          selectedEntryId={state.selectedEntryId}
+          isDirty={state.isDirty}
+          isSaving={isSaving}
+          saveStatusMessage={saveStatus}
+          onSelectEntry={(id) => dispatch({ type: 'SELECT_ENTRY', id })}
+          onAddEntry={(entry) => dispatch({ type: 'ADD_ENTRY', entry })}
+          onUpdateEntry={(id, entry) => dispatch({ type: 'UPDATE_ENTRY', id, entry })}
+          onDeleteEntry={(id) => dispatch({ type: 'DELETE_ENTRY', id })}
+          onSave={handleSaveVault}
+          onLock={handleLock}
+          onCopyValue={(value, isSecret) => copy(value, isSecret)}
+        />
+      );
+    }
+
+    if (isCryptoSupported && screen === 'create') {
+      return (
+        <CreateVault
+          isSubmitting={isCreating}
+          errorMessage={createError}
+          onVaultCreated={handleVaultCreated}
+          onCancel={() => {
+            setCreateError(null);
+            setScreen('landing');
+          }}
+        />
+      );
+    }
+
+    if (isCryptoSupported && screen === 'unlock') {
+      return (
+        <UnlockVault
+          initialFile={pendingOpenFile}
+          onSelectFile={supportsFileSystemAccess() ? handleSelectFileInUnlock : undefined}
+          onUnlocked={handleUnlocked}
+          onCancel={() => {
+            setPendingOpenFile(null);
+            setScreen('landing');
+          }}
+        />
+      );
+    }
+
     return (
-      <CreateVault
-        isSubmitting={isCreating}
-        errorMessage={createError}
-        onVaultCreated={handleVaultCreated}
-        onCancel={() => {
+      <Landing
+        isCryptoSupported={isCryptoSupported}
+        onCreate={() => {
+          if (!isCryptoSupported) return;
           setCreateError(null);
-          setScreen('landing');
+          setScreen('create');
         }}
+        onOpen={handleOpenFromLanding}
       />
     );
-  }
-
-  if (screen === 'unlock') {
-    return (
-      <UnlockVault
-        initialFile={pendingOpenFile}
-        onSelectFile={supportsFileSystemAccess() ? handleSelectFileInUnlock : undefined}
-        onUnlocked={handleUnlocked}
-        onCancel={() => {
-          setPendingOpenFile(null);
-          setScreen('landing');
-        }}
-      />
-    );
-  }
+  };
 
   return (
-    <Landing
-      onCreate={() => {
-        setCreateError(null);
-        setScreen('create');
-      }}
-      onOpen={handleOpenFromLanding}
-    />
+    <>
+      {updateAvailable && (
+        <UpdateBanner
+          canReloadNow={canReloadNow}
+          onReload={applyUpdate}
+          onDismiss={dismissUpdate}
+        />
+      )}
+      {renderActiveScreen()}
+    </>
   );
 }

@@ -12,6 +12,22 @@ export const DEFAULT_PBKDF2_ITERATIONS = 600_000;
 const SALT_BYTE_LENGTH = 32;
 const IV_BYTE_LENGTH = 12;
 
+export interface CryptoGlobalLike {
+  crypto?: {
+    subtle?: {
+      deriveKey?: unknown;
+    };
+    getRandomValues?: unknown;
+  };
+}
+
+export function isWebCryptoAvailable(globalObj: CryptoGlobalLike = globalThis): boolean {
+  return (
+    typeof globalObj.crypto?.subtle?.deriveKey === 'function' &&
+    typeof globalObj.crypto?.getRandomValues === 'function'
+  );
+}
+
 export interface EncryptVaultOptions {
   iterations?: number;
   salt?: Uint8Array;
