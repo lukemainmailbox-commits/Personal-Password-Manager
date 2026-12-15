@@ -37,5 +37,35 @@ npm run dev
 - **Clipboard Hygiene:** Automatically clears copied passwords from the clipboard after 30 seconds.
 - **Unsaved Changes Guard:** Prompts via `beforeunload` if there are unsaved changes while the vault is unlocked.
 - **Tamper Detection:** Any modification to either the ciphertext or header metadata (`format`, `version`, `kdf`, `cipher`) fails AES-GCM authentication.
+- **Secure Context Guard:** Detects missing Web Crypto APIs on insecure `http://` origins and blocks vault actions with clear HTTPS guidance.
+
+## Publishing to GitHub Pages
+
+SeedVault includes a ready-to-run workflow at [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) that typechecks, runs the test suite, builds a portable `dist/` bundle with relative `./` paths, and deploys to GitHub Pages.
+
+1. Push this repository to GitHub (GitHub Pages is free on public repositories; private repositories require GitHub Pro, Team, or Enterprise).
+2. In your GitHub repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+3. Push to `main` (or trigger **Deploy to GitHub Pages** manually from the **Actions** tab via `workflow_dispatch`).
+4. Once deployed, open `https://<username>.github.io/<repo>/`.
+   - *(Optional)* To use a custom domain, configure it in **Settings → Pages → Custom domain** and enable **Enforce HTTPS** so Web Crypto (`crypto.subtle`) and Service Worker registration remain enabled.
+
+## Publishing to Any Static Host
+
+`npm run build` outputs a self-contained static site into `dist/` using relative `./` URLs (`base: './'`), so the same build works on a root domain or any subpath without rebuilding:
+
+- Upload the contents of `dist/` to **Cloudflare Pages**, **Netlify**, **Vercel**, **Amazon S3 / CloudFront**, or any HTTPS static file server.
+- If your host requires an explicit subpath or root base, set `VITE_BASE_PATH` before building (e.g. `VITE_BASE_PATH=/my-vault/ npm run build`).
+- Production builds inject a strict Content Security Policy (`connect-src 'none'`, `worker-src 'self'`, `manifest-src 'self'`) and emit a content-hashed `sw.js` app-shell cache (`seedvault-shell-<hash>`).
+
+## Installing as an Offline PWA & Personal Cloud Storage Workflow
+
+Once served over HTTPS (or `http://localhost` via `npm run preview`), SeedVault can be installed as a standalone offline app:
+
+- **Desktop (Chrome, Edge, Brave, Arc):** Click the **Install** icon in the address bar (or browser menu → *Install SeedVault*). Store your `.vault` file inside an OS-synced cloud folder (iCloud Drive, Google Drive, Dropbox, or OneDrive) and open/save it directly with the File System Access picker. Every save writes a new timestamped `<unix-seconds>.vault` snapshot so cloud sync keeps automatic version history.
+- **Mobile & Safari (iOS / iPadOS / Android):**
+  - On iOS/iPadOS Safari: tap **Share → Add to Home Screen**.
+  - On Android Chrome/Edge: tap **Menu → Install app**.
+  - Use the native **Files** picker to load your `.vault` file from iCloud Drive, Google Drive, Dropbox, or OneDrive, and save exported `<unix-seconds>.vault` snapshots back to that synced folder.
+- **Safe Updates & Zero Vault Caching:** The Service Worker only caches the static app shell (`index.html`, JS/CSS, manifest, icons) and never caches `.vault` contents. When a new version is deployed, an update banner lets you reload cleanly—and blocks immediate reload whenever an unlocked vault has unsaved edits.
 
 See [PLAN.md](./PLAN.md) and [TDD_IMPLEMENTATION_PLAN.md](./TDD_IMPLEMENTATION_PLAN.md) for the full design specification and TDD slice plan.

@@ -1,7 +1,9 @@
+import process from 'node:process';
 import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { pwaServiceWorkerPlugin } from './vite/pwaPlugin';
 
 export const PRODUCTION_CSP = [
   "default-src 'self'",
@@ -9,6 +11,8 @@ export const PRODUCTION_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
   "connect-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -27,7 +31,8 @@ function productionCspPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), productionCspPlugin()],
+  base: process.env.VITE_BASE_PATH || './',
+  plugins: [react(), tailwindcss(), productionCspPlugin(), pwaServiceWorkerPlugin()],
   test: {
     environment: 'jsdom',
     globals: true,

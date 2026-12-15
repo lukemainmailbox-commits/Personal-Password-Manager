@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { encryptVault, decryptVault, DEFAULT_PBKDF2_ITERATIONS } from '../vaultCrypto';
+import {
+  encryptVault,
+  decryptVault,
+  DEFAULT_PBKDF2_ITERATIONS,
+  isWebCryptoAvailable,
+} from '../vaultCrypto';
 import { createEmptyVault } from '../envelope';
 import { base64ToBytes, bytesToBase64 } from '../encoding';
 import { VaultDecryptionError, type VaultPayload } from '../../types/vault';
@@ -129,4 +134,38 @@ describe('vaultCrypto (AES-256-GCM + PBKDF2-SHA256)', () => {
     const decrypted = await decryptVault(envelope, SEED_A);
     expect(decrypted).toEqual(payload);
   }, 15_000);
+});
+
+describe('isWebCryptoAvailable', () => {
+  it('returns true when Web Crypto subtle.deriveKey and getRandomValues are functions', () => {
+    expect(isWebCryptoAvailable()).toBe(true);
+    expect(
+      isWebCryptoAvailable({
+        crypto: {
+          subtle: { deriveKey: () => {} },
+          getRandomValues: () => {},
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it('returns false when crypto, subtle, deriveKey, or getRandomValues is missing', () => {
+    expect(isWebCryptoAvailable({})).toBe(false);
+    expect(isWebCryptoAvailable({ crypto: {} })).toBe(false);
+    expect(
+      isWebCryptoAvailable({
+        crypto: { subtle: undefined, getRandomValues: () => {} },
+      }),
+    ).toBe(false);
+    expect(
+      isWebCryptoAvailable({
+        crypto: { subtle: { deriveKey: 'not-a-fn' }, getRandomValues: () => {} },
+      }),
+    ).toBe(false);
+    expect(
+      isWebCryptoAvailable({
+        crypto: { subtle: { deriveKey: () => {} }, getRandomValues: null },
+      }),
+    ).toBe(false);
+  });
 });
