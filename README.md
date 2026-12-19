@@ -7,6 +7,9 @@ A **100% client-side, zero-knowledge password manager** that stores encrypted cr
 - **Native Web Crypto API:** `PBKDF2-HMAC-SHA256` (600,000 iterations, random 256-bit salt) + `AES-256-GCM` (fresh 96-bit IV on every save, canonical header bound as AAD).
 - **BIP-39 Recovery Seed:** 128 bits of CSPRNG entropy with instant 4-bit checksum validation for typos.
 - **Zero Web Storage:** Decrypted vault entries and seed phrases live strictly in React memory and are never written to `localStorage`, `sessionStorage`, or `IndexedDB`.
+- **Versioned Timestamped Snapshots:** Every save writes a fresh `<unix-timestamp-seconds>.vault` file (with monotonic collision protection when saving within the same second) instead of overwriting in place, preserving cloud-sync version history.
+- **Offline-First Installable PWA:** Cache-first Service Worker (`sw.js`) with a content-hashed app-shell cache (`seedvault-shell-<hash>`), landing-screen offline readiness status pill, and a safe update banner that prevents reload while unsaved edits exist.
+- **Zero-Permission Browser Extensions (Chrome, Firefox & Safari):** Manifest V3 extensions (`"permissions": []`, `connect-src 'none'`) that open or focus a dedicated single extension tab on toolbar icon click.
 
 ## Getting Started
 
@@ -33,10 +36,21 @@ npm run dev
 | `npm run preview` | Preview the built production bundle locally |
 | `npm run pwa` | Build production bundle and serve locally on `http://localhost:4173` for offline PWA install/updates |
 
+### Helper Shell Scripts
+
+Each helper script automatically uses `.tools/node/bin` if present and runs `npm ci` when `node_modules` is missing.
+
+| Script | Description |
+| :--- | :--- |
+| `./run.sh` | Start Vite development server (`./run.sh --pwa` builds and serves the offline PWA on `http://localhost:4173`) |
+| `./build-pwa.sh` | Build production offline PWA bundle into `dist/` (`./build-pwa.sh --serve` builds and serves locally on `http://localhost:4173`) |
+| `./build-extension.sh [target]` | Build extensions for `all` (default: Chrome, Firefox, and Safari bundles plus zip archives), `chrome`, `firefox`, `safari`, or `safari-xcode` |
+
 ## Browser File Storage Support
 
 - **Chromium browsers (Chrome, Edge, Brave, Arc):** Uses the File System Access API (`showOpenFilePicker` / `showSaveFilePicker`) to write each saved vault state to a new unique `<unix-timestamp-seconds>.vault` file (prompting in the same folder via `startIn`) rather than overwriting the previous file in place, so OS cloud sync clients preserve versioned snapshots automatically.
 - **Safari, Firefox, Mobile:** Falls back seamlessly to standard `<input type="file" accept=".vault,.json">` upload and direct Blob download of each new unique `<unix-timestamp-seconds>.vault` file.
+- **Collision & WebKit safety:** Saving again within the same second monotonically increments the timestamp filename by 1 second, and Blob URL revocation is deferred (`1000ms`) so WebKit/Safari extension tabs finish reading downloads before cleanup.
 
 ## Security Features
 
@@ -72,16 +86,19 @@ Once served over HTTPS (or `http://localhost:4173` via `npm run pwa` / `./run.sh
 
 > **Why `npm run dev` / `./run.sh` cannot be installed offline:** Vite's dev server serves live unbundled modules without a Service Worker, so the manifest link is stripped in dev mode to prevent broken offline installs. If you previously installed SeedVault from `http://localhost:5173`, uninstall it from your browser's apps manager first.
 
-1. Run `npm run pwa` (or `./run.sh --pwa`) to build fresh production assets and serve them strictly on `http://localhost:4173`.
+1. Run `./build-pwa.sh --serve` (or `npm run pwa` / `./run.sh --pwa`) to build fresh production assets and serve them strictly on `http://localhost:4173`.
 2. Open `http://localhost:4173` and wait until the status pill on the landing screen displays **Offline ready** (meaning `sw.js` has precached the full app shell).
+   - Landing status pill states: **Offline ready**, **Preparing offline mode...**, **Dev mode — use npm run pwa for offline install**, and **Offline mode unavailable**.
 3. Install SeedVault from the browser's **Install** button (or menu → *Install SeedVault*).
 4. Stop the local server (`Ctrl+C`). The installed SeedVault app will continue to launch and work fully offline from its cache-first Service Worker.
 
 ### Updating a Locally Installed PWA
 
-1. Pull or make your changes and run `npm run pwa` (or `./run.sh --pwa`).
+1. Pull or make your changes and run `./build-pwa.sh --serve` (or `npm run pwa` / `./run.sh --pwa`).
 2. Reopen the installed SeedVault app. Once the new Service Worker finishes installing, click **Reload to update** in the update banner (blocked while an unlocked vault has unsaved edits).
 3. Wait for **Offline ready** and stop the server (`Ctrl+C`).
+
+For a full step-by-step local setup guide covering both the offline PWA and browser extensions, see [install.md](./install.md).
 
 ### Storage & Hosting Caveats
 
@@ -99,13 +116,23 @@ Once served over HTTPS (or `http://localhost:4173` via `npm run pwa` / `./run.sh
 
 ## Browser Extensions (Chrome, Firefox & Safari)
 
-SeedVault also builds into zero-permission **Manifest V3** browser extensions (`"permissions": []`, `connect-src 'none'`) that open or focus a dedicated extension tab on toolbar icon click—keeping file pickers, Blob downloads, auto-lock, and clipboard hygiene working across Chrome, Firefox, and Safari without popup dismissal.
+SeedVault also builds into zero-permission **Manifest V3** browser extensions (`"permissions": []`, `connect-src 'none'`) that open or focus a dedicated single extension tab via `SEEDVAULT_FOCUS_PING` on toolbar icon click—requiring no `"tabs"`, `"storage"`, or host permissions while keeping file pickers, Blob downloads, auto-lock, and clipboard hygiene working across Chrome, Firefox, and Safari without popup dismissal.
 
 ```bash
+# Using the helper script (builds all targets and creates zip archives)
+./build-extension.sh
+
+# Or using npm scripts directly
 npm run build:ext
 npm run ext:package
 ```
 
+A GitHub Actions workflow at [.github/workflows/build-extensions.yml](.github/workflows/build-extensions.yml) runs typecheck, tests, extension builds, and archive packaging on `v*` tags or manual `workflow_dispatch`, uploading the Chrome, Firefox, and AMO source zip archives as artifacts.
+
 See [docs/BROWSER_EXTENSIONS.md](./docs/BROWSER_EXTENSIONS.md) for local installation steps and Chrome Web Store, Firefox Add-ons (AMO), and Safari App Store submission checklists.
 
-See [PLAN.md](./PLAN.md) and [TDD_IMPLEMENTATION_PLAN.md](./TDD_IMPLEMENTATION_PLAN.md) for the full design specification and TDD slice plan.
+## Documentation
+
+- [PRODCUCT_VISION.md](./PRODCUCT_VISION.md) — Product vision, architecture, cryptography, and vault format specification
+- [install.md](./install.md) — Local build & installation guide for the offline PWA and browser extensions
+- [docs/BROWSER_EXTENSIONS.md](./docs/BROWSER_EXTENSIONS.md) — Extension packaging and Chrome Web Store, Firefox AMO, and Safari App Store submission checklists
