@@ -1,3 +1,4 @@
+// @vitest-environment node
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,7 +41,7 @@ function createSwHarness(
         entries,
         match: vi.fn(async (req: RequestInfo | URL) => {
           const key = typeof req === 'string' ? req : req instanceof URL ? req.href : req.url;
-          return entries.get(key);
+          return entries.get(key)?.clone();
         }),
         put: vi.fn(async (req: RequestInfo | URL, response: Response) => {
           const key = typeof req === 'string' ? req : req instanceof URL ? req.href : req.url;
