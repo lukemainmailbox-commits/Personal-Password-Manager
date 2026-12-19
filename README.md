@@ -43,6 +43,7 @@ Each helper script automatically uses `.tools/node/bin` if present and runs `npm
 | Script | Description |
 | :--- | :--- |
 | `./run.sh` | Start Vite development server (`./run.sh --pwa` builds and serves the offline PWA on `http://localhost:4173`) |
+| `./test.sh [vitest-args...]` | Run full Vitest test suite (`./test.sh --watch` runs Vitest in watch mode; forwards extra arguments to Vitest) |
 | `./build-pwa.sh` | Build production offline PWA bundle into `dist/` (`./build-pwa.sh --serve` builds and serves locally on `http://localhost:4173`) |
 | `./build-extension.sh [target]` | Build extensions for `all` (default: Chrome, Firefox, and Safari bundles plus zip archives), `chrome`, `firefox`, `safari`, or `safari-xcode` |
 
