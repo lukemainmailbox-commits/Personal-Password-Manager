@@ -38,6 +38,7 @@ class FakeServiceWorker implements ServiceWorkerLike {
 class FakeRegistration implements ServiceWorkerRegistrationLike {
   installing: FakeServiceWorker | null = null;
   waiting: FakeServiceWorker | null = null;
+  active: FakeServiceWorker | null = null;
   private listeners = new Set<() => void>();
 
   addEventListener(_type: 'updatefound', listener: () => void): void {
@@ -230,28 +231,36 @@ describe('registerServiceWorker', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op when isProd is false', () => {
+  it('is a no-op and emits dev status when isProd is false', () => {
     const registration = new FakeRegistration();
     const container = new FakeServiceWorkerContainer(Promise.resolve(registration));
+    const onStatusChange = vi.fn();
 
     const cleanup = registerServiceWorker({
       isProd: false,
+      protocol: 'http:',
       serviceWorker: container,
       reload: vi.fn(),
+      onStatusChange,
     });
 
     expect(container.register).not.toHaveBeenCalled();
     expect(container.listenerCount()).toBe(0);
+    expect(onStatusChange).toHaveBeenCalledWith('dev');
     expect(() => cleanup()).not.toThrow();
   });
 
-  it('is a no-op when serviceWorker is undefined', () => {
+  it('is a no-op and emits unsupported status when serviceWorker is undefined', () => {
+    const onStatusChange = vi.fn();
     const cleanup = registerServiceWorker({
       isProd: true,
+      protocol: 'https:',
       serviceWorker: undefined,
       reload: vi.fn(),
+      onStatusChange,
     });
 
+    expect(onStatusChange).toHaveBeenCalledWith('unsupported');
     expect(() => cleanup()).not.toThrow();
   });
 
@@ -260,53 +269,182 @@ describe('registerServiceWorker', () => {
     'moz-extension:',
     'safari-web-extension:',
     'file:',
-  ])('is a no-op on non-HTTP protocol %s', (protocol) => {
+  ])('is a no-op and emits unsupported status on non-HTTP protocol %s', (protocol) => {
     const registration = new FakeRegistration();
     const container = new FakeServiceWorkerContainer(Promise.resolve(registration));
+    const onStatusChange = vi.fn();
 
     const cleanup = registerServiceWorker({
       isProd: true,
       protocol,
       serviceWorker: container,
       reload: vi.fn(),
+      onStatusChange,
     });
 
     expect(container.register).not.toHaveBeenCalled();
     expect(container.listenerCount()).toBe(0);
+    expect(onStatusChange).toHaveBeenCalledWith('unsupported');
     expect(() => cleanup()).not.toThrow();
   });
 
   it.each(['http:', 'https:'])('registers ./sw.js normally on %s protocol', async (protocol) => {
     const registration = new FakeRegistration();
     const container = new FakeServiceWorkerContainer(Promise.resolve(registration));
+    const onStatusChange = vi.fn();
 
     registerServiceWorker({
       isProd: true,
       protocol,
       serviceWorker: container,
       reload: vi.fn(),
+      onStatusChange,
     });
     await flushMicrotasks();
 
     expect(container.register).toHaveBeenCalledTimes(1);
     expect(container.register).toHaveBeenCalledWith('./sw.js', { scope: './' });
+    expect(onStatusChange).toHaveBeenCalledWith('ready');
   });
 
-  it('catches and ignores rejected serviceWorker.register() without throwing', async () => {
+  it('reports installing then ready on first-time activation without reloading or showing update banner', async () => {
+    const registration = new FakeRegistration();
+    const container = new FakeServiceWorkerContainer(Promise.resolve(registration));
+    container.controller = null;
+    const onStatusChange = vi.fn();
+    const onUpdateAvailable = vi.fn();
+    const reload = vi.fn();
+
+    registerServiceWorker({
+      isProd: true,
+      protocol: 'http:',
+      serviceWorker: container,
+      reload,
+      onUpdateAvailable,
+      onStatusChange,
+    });
+
+    expect(onStatusChange).toHaveBeenLastCalledWith('installing');
+    await flushMicrotasks();
+
+    const installing = new FakeServiceWorker('installing');
+    registration.triggerUpdateFound(installing);
+    installing.setState('installed');
+    expect(onStatusChange).toHaveBeenLastCalledWith('installing');
+    expect(onUpdateAvailable).not.toHaveBeenCalled();
+
+    installing.setState('activated');
+    expect(onStatusChange).toHaveBeenLastCalledWith('ready');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('reports ready when reg.installing is already present on resolve and reaches activated', async () => {
+    const installing = new FakeServiceWorker('installing');
+    const registration = new FakeRegistration();
+    registration.installing = installing;
+    const container = new FakeServiceWorkerContainer(Promise.resolve(registration));
+    container.controller = null;
+    const onStatusChange = vi.fn();
+
+    registerServiceWorker({
+      isProd: true,
+      protocol: 'http:',
+      serviceWorker: container,
+      reload: vi.fn(),
+      onStatusChange,
+    });
+    expect(onStatusChange).toHaveBeenLastCalledWith('installing');
+    await flushMicrotasks();
+
+    installing.setState('activated');
+    expect(onStatusChange).toHaveBeenLastCalledWith('ready');
+    expect(installing.listenerCount()).toBe(1);
+  });
+
+  it('reports ready when reg.active is already activated or controllerchange fires on first install', async () => {
+    const activeRegistration = new FakeRegistration();
+    activeRegistration.active = new FakeServiceWorker('activated');
+    const activeContainer = new FakeServiceWorkerContainer(Promise.resolve(activeRegistration));
+    activeContainer.controller = null;
+    const activeStatus = vi.fn();
+
+    registerServiceWorker({
+      isProd: true,
+      protocol: 'http:',
+      serviceWorker: activeContainer,
+      reload: vi.fn(),
+      onStatusChange: activeStatus,
+    });
+    await flushMicrotasks();
+    expect(activeStatus).toHaveBeenCalledWith('installing');
+    expect(activeStatus).toHaveBeenLastCalledWith('ready');
+
+    const claimRegistration = new FakeRegistration();
+    const claimContainer = new FakeServiceWorkerContainer(Promise.resolve(claimRegistration));
+    claimContainer.controller = null;
+    const claimStatus = vi.fn();
+    const claimReload = vi.fn();
+
+    registerServiceWorker({
+      isProd: true,
+      protocol: 'http:',
+      serviceWorker: claimContainer,
+      reload: claimReload,
+      onStatusChange: claimStatus,
+    });
+    await flushMicrotasks();
+    claimContainer.triggerControllerChange();
+    expect(claimStatus).toHaveBeenLastCalledWith('ready');
+    expect(claimReload).not.toHaveBeenCalled();
+  });
+
+  it('catches rejected serviceWorker.register() without throwing and emits error status', async () => {
     const container = new FakeServiceWorkerContainer(
       Promise.reject(new DOMException('Storage disabled', 'SecurityError')),
     );
     const onUpdateAvailable = vi.fn();
+    const onStatusChange = vi.fn();
 
     registerServiceWorker({
       isProd: true,
+      protocol: 'http:',
       serviceWorker: container,
       reload: vi.fn(),
       onUpdateAvailable,
+      onStatusChange,
     });
     await flushMicrotasks();
 
     expect(onUpdateAvailable).not.toHaveBeenCalled();
+    expect(onStatusChange).toHaveBeenCalledWith('error');
+  });
+
+  it('suppresses late status updates when disposed before registration resolves or rejects', async () => {
+    let rejectReg: ((reason?: unknown) => void) | undefined;
+    const pendingPromise = new Promise<ServiceWorkerRegistrationLike>((_resolve, reject) => {
+      rejectReg = reject;
+    });
+    const container = new FakeServiceWorkerContainer(pendingPromise);
+    container.controller = null;
+    const onStatusChange = vi.fn();
+
+    const cleanup = registerServiceWorker({
+      isProd: true,
+      protocol: 'http:',
+      serviceWorker: container,
+      reload: vi.fn(),
+      onStatusChange,
+    });
+
+    expect(onStatusChange).toHaveBeenCalledTimes(1);
+    expect(onStatusChange).toHaveBeenCalledWith('installing');
+
+    cleanup();
+    rejectReg?.(new Error('Late failure'));
+    await flushMicrotasks();
+
+    expect(onStatusChange).toHaveBeenCalledTimes(1);
+    expect(container.listenerCount()).toBe(0);
   });
 
   it('detaches updatefound, statechange, and controllerchange listeners on cleanup', async () => {

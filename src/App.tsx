@@ -51,7 +51,8 @@ export function App({
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { copy, cancelPendingClear } = useClipboard();
-  const { updateAvailable, applyUpdate, dismissUpdate } = usePwaUpdate(registerSw);
+  const { updateAvailable, offlineStatus, applyUpdate, dismissUpdate } =
+    usePwaUpdate(registerSw);
 
   useEffect(() => registerTabBridge(), [registerTabBridge]);
 
@@ -250,6 +251,7 @@ export function App({
     return (
       <Landing
         isCryptoSupported={isCryptoSupported}
+        offlineStatus={offlineStatus}
         onCreate={() => {
           if (!isCryptoSupported) return;
           setCreateError(null);

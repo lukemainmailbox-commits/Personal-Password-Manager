@@ -1,12 +1,49 @@
 import { Shield, FolderOpen, PlusCircle, Lock, AlertTriangle } from 'lucide-react';
+import type { OfflineStatus } from '../pwa/registerSw';
+
+const OFFLINE_STATUS_CONFIG: Record<
+  Exclude<OfflineStatus, 'unsupported'>,
+  { label: string; dotClass: string; textClass: string }
+> = {
+  ready: {
+    label: 'Offline ready',
+    dotClass: 'bg-emerald-400',
+    textClass: 'text-emerald-300',
+  },
+  installing: {
+    label: 'Preparing offline mode...',
+    dotClass: 'bg-emerald-400/70 animate-pulse',
+    textClass: 'text-slate-300',
+  },
+  dev: {
+    label: 'Dev mode — use npm run pwa for offline install',
+    dotClass: 'bg-amber-400',
+    textClass: 'text-amber-200',
+  },
+  error: {
+    label: 'Offline mode unavailable',
+    dotClass: 'bg-amber-400',
+    textClass: 'text-amber-200',
+  },
+};
 
 export interface LandingProps {
   onCreate: () => void;
   onOpen: () => void;
   isCryptoSupported?: boolean;
+  offlineStatus?: OfflineStatus;
 }
 
-export function Landing({ onCreate, onOpen, isCryptoSupported = true }: LandingProps) {
+export function Landing({
+  onCreate,
+  onOpen,
+  isCryptoSupported = true,
+  offlineStatus,
+}: LandingProps) {
+  const statusConfig =
+    offlineStatus && offlineStatus !== 'unsupported'
+      ? OFFLINE_STATUS_CONFIG[offlineStatus]
+      : null;
   return (
     <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 px-4 py-12">
       <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl backdrop-blur">
@@ -75,6 +112,22 @@ export function Landing({ onCreate, onOpen, isCryptoSupported = true }: LandingP
             Encrypted locally with PBKDF2-SHA256 (600,000 iterations) and AES-256-GCM.
           </p>
         </div>
+
+        {statusConfig && (
+          <div className="mt-4 flex justify-center">
+            <p
+              role="status"
+              aria-live="polite"
+              className={`inline-flex items-center gap-2 rounded-full border border-slate-800 bg-slate-950/70 px-3 py-1 text-xs ${statusConfig.textClass}`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${statusConfig.dotClass}`}
+                aria-hidden="true"
+              />
+              <span>{statusConfig.label}</span>
+            </p>
+          </div>
+        )}
       </div>
     </main>
   );

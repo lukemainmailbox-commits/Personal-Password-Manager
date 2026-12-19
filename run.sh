@@ -19,4 +19,9 @@ if [[ ! -d "$ROOT_DIR/node_modules" ]]; then
   npm ci
 fi
 
+if [[ "${1:-}" == "--pwa" ]]; then
+  shift
+  exec npm run pwa -- "$@"
+fi
+
 exec npm run dev -- "$@"

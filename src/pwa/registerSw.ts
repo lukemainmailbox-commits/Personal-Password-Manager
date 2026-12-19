@@ -5,9 +5,12 @@ export interface ServiceWorkerLike {
   removeEventListener: (type: 'statechange', listener: () => void) => void;
 }
 
+export type OfflineStatus = 'ready' | 'installing' | 'dev' | 'unsupported' | 'error';
+
 export interface ServiceWorkerRegistrationLike {
   installing: ServiceWorkerLike | null;
   waiting: ServiceWorkerLike | null;
+  active?: ServiceWorkerLike | null;
   addEventListener: (type: 'updatefound', listener: () => void) => void;
   removeEventListener: (type: 'updatefound', listener: () => void) => void;
 }
@@ -28,6 +31,7 @@ export interface RegisterSwOptions {
   serviceWorker?: ServiceWorkerContainerLike;
   reload?: () => void;
   onUpdateAvailable?: (applyUpdate: () => void) => void;
+  onStatusChange?: (status: OfflineStatus) => void;
 }
 
 function getDefaultServiceWorker(): ServiceWorkerContainerLike | undefined {
@@ -53,17 +57,40 @@ export function registerServiceWorker(options: RegisterSwOptions = {}): () => vo
     'serviceWorker' in options ? options.serviceWorker : getDefaultServiceWorker();
   const reload = options.reload ?? (() => window.location.reload());
   const onUpdateAvailable = options.onUpdateAvailable;
+  const onStatusChange = options.onStatusChange;
 
-  if (!isProd || !isHttpProtocol(protocol) || !serviceWorker) {
+  if (!isHttpProtocol(protocol)) {
+    onStatusChange?.('unsupported');
+    return () => {};
+  }
+
+  if (!isProd) {
+    onStatusChange?.('dev');
+    return () => {};
+  }
+
+  if (!serviceWorker) {
+    onStatusChange?.('unsupported');
     return () => {};
   }
 
   let disposed = false;
   let updateTriggered = false;
   let reloading = false;
+  let lastStatus: OfflineStatus | null = null;
   let registration: ServiceWorkerRegistrationLike | null = null;
   let trackedInstalling: ServiceWorkerLike | null = null;
   let installingStateListener: (() => void) | null = null;
+
+  const emitStatus = (next: OfflineStatus) => {
+    if (disposed || lastStatus === next) {
+      return;
+    }
+    lastStatus = next;
+    onStatusChange?.(next);
+  };
+
+  emitStatus(serviceWorker.controller ? 'ready' : 'installing');
 
   const detachInstallingListener = () => {
     if (trackedInstalling && installingStateListener) {
@@ -74,6 +101,7 @@ export function registerServiceWorker(options: RegisterSwOptions = {}): () => vo
   };
 
   const handleControllerChange = () => {
+    emitStatus('ready');
     if (!updateTriggered || reloading) {
       return;
     }
@@ -98,22 +126,30 @@ export function registerServiceWorker(options: RegisterSwOptions = {}): () => vo
     onUpdateAvailable?.(() => applyUpdate(worker));
   };
 
-  const handleUpdateFound = () => {
+  const trackInstallingWorker = (installing: ServiceWorkerLike) => {
     detachInstallingListener();
-    const installing = registration?.installing;
-    if (!installing) {
-      return;
-    }
 
     const onStateChange = () => {
       if (installing.state === 'installed' && serviceWorker.controller) {
         notifyWaiting(installing);
+      }
+      if (installing.state === 'activated') {
+        emitStatus('ready');
       }
     };
 
     trackedInstalling = installing;
     installingStateListener = onStateChange;
     installing.addEventListener('statechange', onStateChange);
+  };
+
+  const handleUpdateFound = () => {
+    const installing = registration?.installing;
+    if (!installing) {
+      detachInstallingListener();
+      return;
+    }
+    trackInstallingWorker(installing);
   };
 
   serviceWorker
@@ -123,13 +159,19 @@ export function registerServiceWorker(options: RegisterSwOptions = {}): () => vo
         return;
       }
       registration = reg;
+      if (reg.active?.state === 'activated') {
+        emitStatus('ready');
+      }
       if (reg.waiting) {
         notifyWaiting(reg.waiting);
+      }
+      if (reg.installing) {
+        trackInstallingWorker(reg.installing);
       }
       reg.addEventListener('updatefound', handleUpdateFound);
     })
     .catch(() => {
-      // Ignore registration failures (e.g., private browsing or restricted storage)
+      emitStatus('error');
     });
 
   return () => {

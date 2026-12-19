@@ -1,17 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import type { OfflineStatus } from '../../pwa/registerSw';
 import { usePwaUpdate, type RegisterSwFn } from '../usePwaUpdate';
 
 describe('usePwaUpdate', () => {
-  it('initializes with updateAvailable === false and calls registerFn on mount', () => {
+  it('initializes with updateAvailable === false and offlineStatus === unsupported and calls registerFn on mount', () => {
     const cleanup = vi.fn();
     const registerFn = vi.fn<RegisterSwFn>(() => cleanup);
 
     const { result } = renderHook(() => usePwaUpdate(registerFn));
 
     expect(result.current.updateAvailable).toBe(false);
+    expect(result.current.offlineStatus).toBe('unsupported');
     expect(registerFn).toHaveBeenCalledTimes(1);
     expect(() => result.current.applyUpdate()).not.toThrow();
+  });
+
+  it('updates offlineStatus when onStatusChange fires across lifecycle states', () => {
+    let notifyStatus: ((status: OfflineStatus) => void) | undefined;
+    const registerFn = vi.fn<RegisterSwFn>((options) => {
+      notifyStatus = options?.onStatusChange;
+      return vi.fn();
+    });
+
+    const { result } = renderHook(() => usePwaUpdate(registerFn));
+    expect(result.current.offlineStatus).toBe('unsupported');
+
+    for (const status of ['installing', 'ready', 'dev', 'error', 'unsupported'] as const) {
+      act(() => {
+        notifyStatus?.(status);
+      });
+      expect(result.current.offlineStatus).toBe(status);
+    }
   });
 
   it('sets updateAvailable to true when onUpdateAvailable fires and triggers stored callback on applyUpdate', () => {
