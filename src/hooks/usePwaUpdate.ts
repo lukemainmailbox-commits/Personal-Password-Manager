@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { registerServiceWorker, type RegisterSwOptions } from '../pwa/registerSw';
+import {
+  registerServiceWorker,
+  type OfflineStatus,
+  type RegisterSwOptions,
+} from '../pwa/registerSw';
 
 export type RegisterSwFn = (options?: RegisterSwOptions) => () => void;
 
 export interface UsePwaUpdateResult {
   updateAvailable: boolean;
+  offlineStatus: OfflineStatus;
   applyUpdate: () => void;
   dismissUpdate: () => void;
 }
@@ -13,6 +18,7 @@ export function usePwaUpdate(
   registerFn: RegisterSwFn = registerServiceWorker,
 ): UsePwaUpdateResult {
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [offlineStatus, setOfflineStatus] = useState<OfflineStatus>('unsupported');
   const applyUpdateRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -21,6 +27,7 @@ export function usePwaUpdate(
         applyUpdateRef.current = triggerUpdate;
         setUpdateAvailable(true);
       },
+      onStatusChange: setOfflineStatus,
     });
     return () => {
       applyUpdateRef.current = null;
@@ -38,6 +45,7 @@ export function usePwaUpdate(
 
   return {
     updateAvailable,
+    offlineStatus,
     applyUpdate,
     dismissUpdate,
   };

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
+import type { OfflineStatus } from '../pwa/registerSw';
 import type { RegisterSwFn } from '../hooks/usePwaUpdate';
 import type { SaveFilePickerOptions } from '../storage/fileAdapter';
 
@@ -518,6 +519,28 @@ describe('App Secure Context guard & non-destructive PWA updates', () => {
     expect(landingReloadBtn).toBeEnabled();
     await user.click(landingReloadBtn);
     expect(triggerReload).toHaveBeenCalledTimes(1);
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('wires offlineStatus from registerSw to Landing while preserving zero-storage invariants', () => {
+    let notifyStatus: ((status: OfflineStatus) => void) | undefined;
+    const registerSw: RegisterSwFn = (options) => {
+      notifyStatus = options?.onStatusChange;
+      options?.onStatusChange?.('installing');
+      return vi.fn();
+    };
+
+    render(<App registerSw={registerSw} />);
+
+    expect(screen.getByRole('status')).toHaveTextContent(/preparing offline mode/i);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    act(() => {
+      notifyStatus?.('ready');
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent(/offline ready/i);
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
   });

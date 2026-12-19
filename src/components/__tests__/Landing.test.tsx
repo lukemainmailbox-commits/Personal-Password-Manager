@@ -55,4 +55,28 @@ describe('Landing', () => {
     expect(onCreate).not.toHaveBeenCalled();
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['ready', /offline ready/i],
+    ['installing', /preparing offline mode/i],
+    ['dev', /dev mode — use npm run pwa for offline install/i],
+    ['error', /offline mode unavailable/i],
+  ] as const)(
+    'renders subtle role="status" indicator for offlineStatus="%s" without rendering an alert',
+    (status, pattern) => {
+      render(<Landing onCreate={vi.fn()} onOpen={vi.fn()} offlineStatus={status} />);
+
+      const indicator = screen.getByRole('status');
+      expect(indicator).toHaveTextContent(pattern);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  it('omits the offline status indicator when offlineStatus is unsupported or omitted', () => {
+    const { rerender } = render(<Landing onCreate={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    rerender(<Landing onCreate={vi.fn()} onOpen={vi.fn()} offlineStatus="unsupported" />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
 });

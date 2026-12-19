@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { pwaServiceWorkerPlugin } from './vite/pwaPlugin';
+import { pwaDevGuardPlugin, pwaServiceWorkerPlugin } from './vite/pwaPlugin';
 import { extensionBuildPlugin } from './vite/extensionPlugin';
 import {
   EXTENSION_TARGETS,
@@ -66,7 +66,13 @@ export function createViteConfig(env: NodeJS.ProcessEnv = process.env) {
         },
     plugins: isExtension
       ? [react(), tailwindcss(), extensionBuildPlugin(target)]
-      : [react(), tailwindcss(), productionCspPlugin(), pwaServiceWorkerPlugin()],
+      : [
+          react(),
+          tailwindcss(),
+          productionCspPlugin(),
+          pwaDevGuardPlugin(),
+          pwaServiceWorkerPlugin(),
+        ],
     test: {
       environment: 'jsdom',
       globals: true,

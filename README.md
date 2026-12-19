@@ -31,6 +31,7 @@ npm run dev
 | `npm run ext:package` | Create Chrome, Firefox, and AMO source zip archives in `dist-ext/` |
 | `npm run ext:safari:xcode` | Generate Safari Xcode wrapper project in `safari/` (macOS + Xcode) |
 | `npm run preview` | Preview the built production bundle locally |
+| `npm run pwa` | Build production bundle and serve locally on `http://localhost:4173` for offline PWA install/updates |
 
 ## Browser File Storage Support
 
@@ -65,7 +66,29 @@ SeedVault includes a ready-to-run workflow at [.github/workflows/deploy-pages.ym
 
 ## Installing as an Offline PWA & Personal Cloud Storage Workflow
 
-Once served over HTTPS (or `http://localhost` via `npm run preview`), SeedVault can be installed as a standalone offline app:
+Once served over HTTPS (or `http://localhost:4173` via `npm run pwa` / `./run.sh --pwa`), SeedVault can be installed as a standalone offline app that continues to launch even when no local server is running:
+
+### Installing Locally (Offline Without a Running Server)
+
+> **Why `npm run dev` / `./run.sh` cannot be installed offline:** Vite's dev server serves live unbundled modules without a Service Worker, so the manifest link is stripped in dev mode to prevent broken offline installs. If you previously installed SeedVault from `http://localhost:5173`, uninstall it from your browser's apps manager first.
+
+1. Run `npm run pwa` (or `./run.sh --pwa`) to build fresh production assets and serve them strictly on `http://localhost:4173`.
+2. Open `http://localhost:4173` and wait until the status pill on the landing screen displays **Offline ready** (meaning `sw.js` has precached the full app shell).
+3. Install SeedVault from the browser's **Install** button (or menu → *Install SeedVault*).
+4. Stop the local server (`Ctrl+C`). The installed SeedVault app will continue to launch and work fully offline from its cache-first Service Worker.
+
+### Updating a Locally Installed PWA
+
+1. Pull or make your changes and run `npm run pwa` (or `./run.sh --pwa`).
+2. Reopen the installed SeedVault app. Once the new Service Worker finishes installing, click **Reload to update** in the update banner (blocked while an unlocked vault has unsaved edits).
+3. Wait for **Offline ready** and stop the server (`Ctrl+C`).
+
+### Storage & Hosting Caveats
+
+- **Keep site data for `http://localhost:4173`:** Clearing cookies/site data for that origin wipes the browser's precached app shell, requiring `npm run pwa` to re-cache it.
+- **Mobile/iOS & multi-device installs:** Local `http://localhost:4173` installs are scoped to that machine and browser profile. For mobile, iOS/iPadOS, or multi-device access, deploy `dist/` over HTTPS (for example via GitHub Pages above).
+
+### Platform Notes & Cloud-Synced `.vault` Workflow
 
 - **Desktop (Chrome, Edge, Brave, Arc):** Click the **Install** icon in the address bar (or browser menu → *Install SeedVault*). Store your `.vault` file inside an OS-synced cloud folder (iCloud Drive, Google Drive, Dropbox, or OneDrive) and open/save it directly with the File System Access picker. Every save writes a new timestamped `<unix-seconds>.vault` snapshot so cloud sync keeps automatic version history.
 - **Mobile & Safari (iOS / iPadOS / Android):**
