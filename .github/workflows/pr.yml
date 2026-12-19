@@ -1,16 +1,19 @@
-name: Build Browser Extensions
+name: PR Checks
 
 on:
-  workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -31,14 +34,5 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build extension bundles
-        run: npm run build:ext
-
-      - name: Package extension archives
-        run: npm run ext:package
-
-      - name: Upload extension archives
-        uses: actions/upload-artifact@v4
-        with:
-          name: seedvault-browser-extensions
-          path: dist-ext/seedvault-*.zip
+      - name: Build production bundle
+        run: npm run build
