@@ -1,0 +1,44 @@
+name: Build Browser Extensions
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build extension bundles
+        run: npm run build:ext
+
+      - name: Package extension archives
+        run: npm run ext:package
+
+      - name: Upload extension archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedvault-browser-extensions
+          path: dist-ext/seedvault-*.zip

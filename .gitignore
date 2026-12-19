@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-ext/
+safari/
 .tools/
 .DS_Store
 *.vault

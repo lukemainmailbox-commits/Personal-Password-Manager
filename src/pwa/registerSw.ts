@@ -24,6 +24,7 @@ export interface ServiceWorkerContainerLike {
 
 export interface RegisterSwOptions {
   isProd?: boolean;
+  protocol?: string;
   serviceWorker?: ServiceWorkerContainerLike;
   reload?: () => void;
   onUpdateAvailable?: (applyUpdate: () => void) => void;
@@ -36,14 +37,24 @@ function getDefaultServiceWorker(): ServiceWorkerContainerLike | undefined {
   return undefined;
 }
 
+function isHttpProtocol(protocol: string | undefined): boolean {
+  return protocol === 'http:' || protocol === 'https:';
+}
+
 export function registerServiceWorker(options: RegisterSwOptions = {}): () => void {
   const isProd = options.isProd ?? import.meta.env.PROD;
+  const protocol =
+    'protocol' in options
+      ? options.protocol
+      : typeof window !== 'undefined'
+        ? window.location.protocol
+        : undefined;
   const serviceWorker =
     'serviceWorker' in options ? options.serviceWorker : getDefaultServiceWorker();
   const reload = options.reload ?? (() => window.location.reload());
   const onUpdateAvailable = options.onUpdateAvailable;
 
-  if (!isProd || !serviceWorker) {
+  if (!isProd || !isHttpProtocol(protocol) || !serviceWorker) {
     return () => {};
   }
 

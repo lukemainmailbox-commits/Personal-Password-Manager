@@ -200,9 +200,13 @@ export async function readUploadedFile(file: File): Promise<OpenedVaultFile> {
   };
 }
 
+export const DEFAULT_REVOKE_DELAY_MS = 1_000;
+
 export interface DownloadDeps {
   doc?: Document;
   urlApi?: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>;
+  revokeDelayMs?: number;
+  scheduleRevoke?: (callback: () => void, delayMs: number) => void;
 }
 
 export function downloadVaultFile(
@@ -212,20 +216,32 @@ export function downloadVaultFile(
 ): VaultFileRef {
   const doc = deps.doc ?? document;
   const urlApi = deps.urlApi ?? URL;
+  const revokeDelayMs = deps.revokeDelayMs ?? DEFAULT_REVOKE_DELAY_MS;
+  const scheduleRevoke =
+    deps.scheduleRevoke ??
+    ((callback: () => void, delayMs: number) => {
+      setTimeout(callback, delayMs);
+    });
   const normalizedName = ensureVaultExtension(fileName);
   const blob = new Blob([content], { type: 'application/json' });
   const objectUrl = urlApi.createObjectURL(blob);
+  let anchor: HTMLAnchorElement | null = null;
 
   try {
-    const anchor = doc.createElement('a');
+    anchor = doc.createElement('a');
     anchor.href = objectUrl;
     anchor.download = normalizedName;
     anchor.style.display = 'none';
     doc.body.appendChild(anchor);
     anchor.click();
-    doc.body.removeChild(anchor);
   } finally {
-    urlApi.revokeObjectURL(objectUrl);
+    if (anchor) {
+      doc.body.removeChild(anchor);
+    }
+    // Defer revocation so WebKit/Safari extension tabs finish reading the Blob before cleanup.
+    scheduleRevoke(() => {
+      urlApi.revokeObjectURL(objectUrl);
+    }, revokeDelayMs);
   }
 
   return {

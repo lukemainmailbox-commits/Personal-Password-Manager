@@ -360,6 +360,7 @@ describe('fileAdapter', () => {
     });
 
     it('falls back cleanly to downloadVaultFile when File System Access API is unsupported', async () => {
+      vi.useFakeTimers();
       const createObjectURL = vi.fn().mockReturnValue('blob:fallback-url');
       const revokeObjectURL = vi.fn();
       const clickSpy = vi
@@ -384,12 +385,16 @@ describe('fileAdapter', () => {
 
         expect(createObjectURL).toHaveBeenCalledTimes(1);
         expect(clickSpy).toHaveBeenCalledTimes(1);
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+
+        vi.advanceTimersByTime(1_000);
         expect(revokeObjectURL).toHaveBeenCalledWith('blob:fallback-url');
         expect(result).toEqual({
           fileName: '1765599371.vault',
           handle: null,
         });
       } finally {
+        vi.useRealTimers();
         URL.createObjectURL = originalCreateObjectURL;
         URL.revokeObjectURL = originalRevokeObjectURL;
         clickSpy.mockRestore();
@@ -410,38 +415,117 @@ describe('fileAdapter', () => {
       });
     });
 
-    it('downloadVaultFile creates a JSON Blob, triggers anchor download with .vault filename, and revokes URL', () => {
-      const createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
-      const revokeObjectURL = vi.fn();
-      const click = vi.fn();
-      const mockAnchor = {
-        href: '',
-        download: '',
-        style: { display: '' },
-        click,
-      };
-      const appendChild = vi.fn();
-      const removeChild = vi.fn();
-      const mockDoc = {
-        createElement: vi.fn().mockReturnValue(mockAnchor),
-        body: { appendChild, removeChild },
-      } as unknown as Document;
+    it('downloadVaultFile creates a JSON Blob, triggers anchor download with .vault filename, and defers URL revocation', () => {
+      vi.useFakeTimers();
+      try {
+        const createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
+        const revokeObjectURL = vi.fn();
+        const click = vi.fn();
+        const mockAnchor = {
+          href: '',
+          download: '',
+          style: { display: '' },
+          click,
+        };
+        const appendChild = vi.fn();
+        const removeChild = vi.fn();
+        const mockDoc = {
+          createElement: vi.fn().mockReturnValue(mockAnchor),
+          body: { appendChild, removeChild },
+        } as unknown as Document;
 
-      downloadVaultFile('{"format":"browser-vault"}', 'my-passwords', {
-        doc: mockDoc,
-        urlApi: { createObjectURL, revokeObjectURL },
-      });
+        downloadVaultFile('{"format":"browser-vault"}', 'my-passwords', {
+          doc: mockDoc,
+          urlApi: { createObjectURL, revokeObjectURL },
+        });
 
-      expect(createObjectURL).toHaveBeenCalledTimes(1);
-      const blobArg = createObjectURL.mock.calls[0][0];
-      expect(blobArg).toBeInstanceOf(Blob);
-      expect(blobArg.type).toBe('application/json');
-      expect(mockAnchor.href).toBe('blob:mock-url');
-      expect(mockAnchor.download).toBe('my-passwords.vault');
-      expect(appendChild).toHaveBeenCalledWith(mockAnchor);
-      expect(click).toHaveBeenCalledTimes(1);
-      expect(removeChild).toHaveBeenCalledWith(mockAnchor);
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
+        expect(createObjectURL).toHaveBeenCalledTimes(1);
+        const blobArg = createObjectURL.mock.calls[0][0];
+        expect(blobArg).toBeInstanceOf(Blob);
+        expect(blobArg.type).toBe('application/json');
+        expect(mockAnchor.href).toBe('blob:mock-url');
+        expect(mockAnchor.download).toBe('my-passwords.vault');
+        expect(appendChild).toHaveBeenCalledWith(mockAnchor);
+        expect(click).toHaveBeenCalledTimes(1);
+        expect(removeChild).toHaveBeenCalledWith(mockAnchor);
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+
+        vi.advanceTimersByTime(999);
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+
+        vi.advanceTimersByTime(1);
+        expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+        expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('downloadVaultFile respects custom revokeDelayMs', () => {
+      vi.useFakeTimers();
+      try {
+        const createObjectURL = vi.fn().mockReturnValue('blob:custom-delay');
+        const revokeObjectURL = vi.fn();
+        const mockAnchor = {
+          href: '',
+          download: '',
+          style: { display: '' },
+          click: vi.fn(),
+        };
+        const mockDoc = {
+          createElement: vi.fn().mockReturnValue(mockAnchor),
+          body: { appendChild: vi.fn(), removeChild: vi.fn() },
+        } as unknown as Document;
+
+        downloadVaultFile('{"format":"browser-vault"}', 'vault', {
+          doc: mockDoc,
+          urlApi: { createObjectURL, revokeObjectURL },
+          revokeDelayMs: 250,
+        });
+
+        vi.advanceTimersByTime(249);
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(revokeObjectURL).toHaveBeenCalledWith('blob:custom-delay');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('downloadVaultFile removes the anchor and still schedules revocation when click throws', () => {
+      vi.useFakeTimers();
+      try {
+        const createObjectURL = vi.fn().mockReturnValue('blob:click-error');
+        const revokeObjectURL = vi.fn();
+        const click = vi.fn(() => {
+          throw new Error('click failed');
+        });
+        const mockAnchor = {
+          href: '',
+          download: '',
+          style: { display: '' },
+          click,
+        };
+        const removeChild = vi.fn();
+        const mockDoc = {
+          createElement: vi.fn().mockReturnValue(mockAnchor),
+          body: { appendChild: vi.fn(), removeChild },
+        } as unknown as Document;
+
+        expect(() =>
+          downloadVaultFile('{"format":"browser-vault"}', 'vault', {
+            doc: mockDoc,
+            urlApi: { createObjectURL, revokeObjectURL },
+          }),
+        ).toThrow('click failed');
+
+        expect(removeChild).toHaveBeenCalledWith(mockAnchor);
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1_000);
+        expect(revokeObjectURL).toHaveBeenCalledWith('blob:click-error');
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

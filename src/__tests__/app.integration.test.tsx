@@ -323,7 +323,12 @@ describe('App fallback download flow (Safari / Firefox / Mobile)', () => {
     expect(firstFileName).toMatch(/^\d{10,}\.vault$/);
     expect(screen.getByText(firstFileName)).toBeInTheDocument();
     expect(createObjectURLMock).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-vault-1');
+    await waitFor(
+      () => {
+        expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-vault-1');
+      },
+      { timeout: 2_500 },
+    );
 
     // 2. Add an entry and click Save -> triggers second unique download
     await user.click(screen.getByRole('button', { name: /new entry/i }));
@@ -345,7 +350,12 @@ describe('App fallback download flow (Safari / Firefox / Mobile)', () => {
     expect(screen.getByText(secondFileName)).toBeInTheDocument();
     expect(screen.getByText(`Downloaded ${secondFileName}`)).toBeInTheDocument();
     expect(createObjectURLMock).toHaveBeenCalledTimes(2);
-    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-vault-2');
+    await waitFor(
+      () => {
+        expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-vault-2');
+      },
+      { timeout: 2_500 },
+    );
 
     // 3. Edit the entry and click Save again -> triggers third strictly unique download
     await user.click(screen.getByRole('button', { name: /edit/i }));
@@ -366,7 +376,12 @@ describe('App fallback download flow (Safari / Firefox / Mobile)', () => {
     expect(screen.getByText(thirdFileName)).toBeInTheDocument();
     expect(screen.getByText(`Downloaded ${thirdFileName}`)).toBeInTheDocument();
     expect(createObjectURLMock).toHaveBeenCalledTimes(3);
-    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-vault-3');
+    await waitFor(
+      () => {
+        expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-vault-3');
+      },
+      { timeout: 2_500 },
+    );
 
     // Security check
     expect(localStorage.length).toBe(0);
@@ -505,5 +520,20 @@ describe('App Secure Context guard & non-destructive PWA updates', () => {
     expect(triggerReload).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it('registers the extension tab bridge on mount and runs its cleanup on unmount', () => {
+    const cleanup = vi.fn();
+    const registerTabBridge = vi.fn(() => cleanup);
+
+    const { unmount } = render(
+      <App registerSw={() => () => {}} registerTabBridge={registerTabBridge} />,
+    );
+
+    expect(registerTabBridge).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
+
+    unmount();
+    expect(cleanup).toHaveBeenCalledTimes(1);
   });
 });
