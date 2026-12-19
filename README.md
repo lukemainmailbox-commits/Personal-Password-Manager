@@ -24,6 +24,12 @@ npm run dev
 | `npm run test:watch` | Run Vitest in watch mode |
 | `npm run typecheck` | Run TypeScript strict type checking (`tsc --noEmit`) |
 | `npm run build` | Build production static bundle into `dist/` (with strict CSP meta tag) |
+| `npm run build:ext:chrome` | Build Chrome MV3 extension into `dist-ext/chrome/` |
+| `npm run build:ext:firefox` | Build Firefox MV3 extension into `dist-ext/firefox/` |
+| `npm run build:ext:safari` | Build Safari MV3 extension into `dist-ext/safari/` |
+| `npm run build:ext` | Build Chrome, Firefox, and Safari MV3 extension bundles |
+| `npm run ext:package` | Create Chrome, Firefox, and AMO source zip archives in `dist-ext/` |
+| `npm run ext:safari:xcode` | Generate Safari Xcode wrapper project in `safari/` (macOS + Xcode) |
 | `npm run preview` | Preview the built production bundle locally |
 
 ## Browser File Storage Support
@@ -67,5 +73,16 @@ Once served over HTTPS (or `http://localhost` via `npm run preview`), SeedVault 
   - On Android Chrome/Edge: tap **Menu → Install app**.
   - Use the native **Files** picker to load your `.vault` file from iCloud Drive, Google Drive, Dropbox, or OneDrive, and save exported `<unix-seconds>.vault` snapshots back to that synced folder.
 - **Safe Updates & Zero Vault Caching:** The Service Worker only caches the static app shell (`index.html`, JS/CSS, manifest, icons) and never caches `.vault` contents. When a new version is deployed, an update banner lets you reload cleanly—and blocks immediate reload whenever an unlocked vault has unsaved edits.
+
+## Browser Extensions (Chrome, Firefox & Safari)
+
+SeedVault also builds into zero-permission **Manifest V3** browser extensions (`"permissions": []`, `connect-src 'none'`) that open or focus a dedicated extension tab on toolbar icon click—keeping file pickers, Blob downloads, auto-lock, and clipboard hygiene working across Chrome, Firefox, and Safari without popup dismissal.
+
+```bash
+npm run build:ext
+npm run ext:package
+```
+
+See [docs/BROWSER_EXTENSIONS.md](./docs/BROWSER_EXTENSIONS.md) for local installation steps and Chrome Web Store, Firefox Add-ons (AMO), and Safari App Store submission checklists.
 
 See [PLAN.md](./PLAN.md) and [TDD_IMPLEMENTATION_PLAN.md](./TDD_IMPLEMENTATION_PLAN.md) for the full design specification and TDD slice plan.

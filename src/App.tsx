@@ -22,6 +22,7 @@ import { DEFAULT_AUTO_LOCK_MS, useAutoLock } from './hooks/useAutoLock';
 import { useClipboard } from './hooks/useClipboard';
 import { usePwaUpdate, type RegisterSwFn } from './hooks/usePwaUpdate';
 import { useUnsavedChangesGuard } from './hooks/useUnsavedChangesGuard';
+import { registerExtensionTabBridge } from './extension/tabBridge';
 
 type LockedScreen = 'landing' | 'create' | 'unlock';
 
@@ -30,6 +31,7 @@ export interface AppProps {
   autoLockTimeoutMs?: number;
   isCryptoSupported?: boolean;
   registerSw?: RegisterSwFn;
+  registerTabBridge?: () => () => void;
 }
 
 export function App({
@@ -37,6 +39,7 @@ export function App({
   autoLockTimeoutMs = DEFAULT_AUTO_LOCK_MS,
   isCryptoSupported = isWebCryptoAvailable(),
   registerSw,
+  registerTabBridge = registerExtensionTabBridge,
 }: AppProps) {
   const [state, dispatch] = useReducer(vaultReducer, initialVaultState);
   const [screen, setScreen] = useState<LockedScreen>('landing');
@@ -49,6 +52,8 @@ export function App({
 
   const { copy, cancelPendingClear } = useClipboard();
   const { updateAvailable, applyUpdate, dismissUpdate } = usePwaUpdate(registerSw);
+
+  useEffect(() => registerTabBridge(), [registerTabBridge]);
 
   const clearSaveStatus = useCallback(() => {
     if (statusTimerRef.current !== null) {

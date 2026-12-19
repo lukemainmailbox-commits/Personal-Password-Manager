@@ -6,6 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:ext:chrome": "VITE_BUILD_TARGET=chrome vite build",
+    "build:ext:firefox": "VITE_BUILD_TARGET=firefox vite build",
+    "build:ext:safari": "VITE_BUILD_TARGET=safari vite build",
+    "build:ext": "npm run build:ext:chrome && npm run build:ext:firefox && npm run build:ext:safari",
+    "ext:package": "node scripts/package-extensions.mjs",
+    "ext:safari:xcode": "bash scripts/build-safari-xcode.sh",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

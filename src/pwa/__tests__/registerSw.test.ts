@@ -255,6 +255,43 @@ describe('registerServiceWorker', () => {
     expect(() => cleanup()).not.toThrow();
   });
 
+  it.each([
+    'chrome-extension:',
+    'moz-extension:',
+    'safari-web-extension:',
+    'file:',
+  ])('is a no-op on non-HTTP protocol %s', (protocol) => {
+    const registration = new FakeRegistration();
+    const container = new FakeServiceWorkerContainer(Promise.resolve(registration));
+
+    const cleanup = registerServiceWorker({
+      isProd: true,
+      protocol,
+      serviceWorker: container,
+      reload: vi.fn(),
+    });
+
+    expect(container.register).not.toHaveBeenCalled();
+    expect(container.listenerCount()).toBe(0);
+    expect(() => cleanup()).not.toThrow();
+  });
+
+  it.each(['http:', 'https:'])('registers ./sw.js normally on %s protocol', async (protocol) => {
+    const registration = new FakeRegistration();
+    const container = new FakeServiceWorkerContainer(Promise.resolve(registration));
+
+    registerServiceWorker({
+      isProd: true,
+      protocol,
+      serviceWorker: container,
+      reload: vi.fn(),
+    });
+    await flushMicrotasks();
+
+    expect(container.register).toHaveBeenCalledTimes(1);
+    expect(container.register).toHaveBeenCalledWith('./sw.js', { scope: './' });
+  });
+
   it('catches and ignores rejected serviceWorker.register() without throwing', async () => {
     const container = new FakeServiceWorkerContainer(
       Promise.reject(new DOMException('Storage disabled', 'SecurityError')),
